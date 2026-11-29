@@ -1,0 +1,44 @@
+name: Poll wallets
+
+on:
+  schedule:
+    # Every 5 minutes. Public repo: standard GitHub-hosted minutes are free, so this stays
+    # inside the free plan. A private repo at this cadence would exceed the 2,000 free minutes
+    # (8,640 runs/month, billed in 1-minute increments).
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: fomo-wallet-poller
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    if: github.repository == 'ItsPranavC/fomo-wallet-alerts-poller'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: .state.json
+          key: poller-state-${{ github.run_id }}
+          restore-keys: |
+            poller-state-
+      - name: Poll watchlist and POST to Vercel
+        env:
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          ALERT_ENDPOINT: https://fomo-wallet-alerts.vercel.app/api/helius
+          STATE_PATH: .state.json
+        run: node poller.mjs
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .state.json
+          key: poller-state-${{ github.run_id }}
