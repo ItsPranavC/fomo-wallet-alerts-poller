@@ -59,15 +59,19 @@ function toEnhanced(sig, tx) {
   const tokenTransfers = [], accountData = [];
   for (const w of wallets) {
     const idx = keys.findIndex(k => k.pubkey === w);
-    accountData.push({ account: w, nativeBalanceChange: tx.meta.postBalances[idx] - tx.meta.preBalances[idx], tokenBalanceChanges: [] });
-    const d = {};
-    for (const b of tx.meta.preTokenBalances || []) if (b.owner === w) d[b.mint] = (d[b.mint] || 0) - Number(b.uiTokenAmount.uiAmountString || 0);
-    for (const b of tx.meta.postTokenBalances || []) if (b.owner === w) d[b.mint] = (d[b.mint] || 0) + Number(b.uiTokenAmount.uiAmountString || 0);
-    for (const [mint, v] of Object.entries(d)) {
+    const pre = {}, post = {};
+    for (const b of tx.meta.preTokenBalances || []) if (b.owner === w) pre[b.mint] = Number(b.uiTokenAmount.uiAmountString || 0);
+    for (const b of tx.meta.postTokenBalances || []) if (b.owner === w) post[b.mint] = Number(b.uiTokenAmount.uiAmountString || 0);
+    const tbc = [];
+    for (const mint of new Set([...Object.keys(pre), ...Object.keys(post)])) {
+      const preA = pre[mint] || 0, postA = post[mint] || 0;
+      tbc.push({ mint, userAccount: w, preAmount: preA, postAmount: postA, tokenAmount: postA - preA });
+      const v = postA - preA;
       if (Math.abs(v) < 1e-12) continue;
       tokenTransfers.push(v > 0 ? { fromUserAccount: 'relay-counterparty', toUserAccount: w, mint, tokenAmount: v }
                                 : { fromUserAccount: w, toUserAccount: 'relay-counterparty', mint, tokenAmount: -v });
     }
+    accountData.push({ account: w, nativeBalanceChange: tx.meta.postBalances[idx] - tx.meta.preBalances[idx], tokenBalanceChanges: tbc });
   }
   return { signature: sig, timestamp: tx.blockTime, slot: tx.slot, feePayer: keys[0].pubkey, type: 'SWAP', source: 'GHA_POLLER',
     transactionError: null, nativeTransfers: [], tokenTransfers, accountData };
@@ -102,7 +106,7 @@ async function main() {
   const state = loadState();
   state.seen = state.seen || {};
   state.cursors = state.cursors || {};
-  const stats = { scanned: 0, newSigs: 0, forwarded: 0, buys: 0, skipped: 0, errors: 0 };
+  const stats = { scanned: 0, newSigs: 0, forwarded: 0, buys: 0, sells: 0, skipped: 0, errors: 0 };
   const floor = Math.floor(Date.now() / 1000) - LOOKBACK_S;
   const newSigs = []; // {sig, t, wallet}
   const nextCursors = { ...state.cursors };
@@ -170,7 +174,8 @@ async function main() {
       const j = await r.json().catch(() => ({}));
       stats.forwarded = payload.length;
       stats.buys = j.buys || 0;
-      log('FWD', 'status', r.status, 'txs', payload.length, 'buys', j.buys, 'wallets', [...new Set(payload.map(tx => NAME[tx.feePayer] || (tx.accountData || []).map(a => NAME[a.account]).find(Boolean)))].filter(Boolean).join(','));
+      stats.sells = j.sells || 0;
+      log('FWD', 'status', r.status, 'txs', payload.length, 'buys', j.buys, 'sells', j.sells, 'wallets', [...new Set(payload.map(tx => NAME[tx.feePayer] || (tx.accountData || []).map(a => NAME[a.account]).find(Boolean)))].filter(Boolean).join(','));
       if (r.ok) advance();
       else { stats.errors++; log('FWD_BODY', redact(JSON.stringify(j)).slice(0, 300)); }
     } catch (e) { stats.errors++; log('FWD_ERR', redact(e)); }

@@ -33,7 +33,7 @@ gh secret set WEBHOOK_SECRET --repo ItsPranavC/fomo-wallet-alerts-poller
 1. Restores last-seen signatures from the Actions cache (lookback is 30 minutes if the cache is missing, so a cache eviction cannot replay hours of history).
 2. `getSignaturesForAddress` for each wallet (1 Helius credit each).
 3. Parses **new** signatures only with the Helius Enhanced Transactions API (`POST /v0/transactions`, max 100 per call, 100 credits per call). Falls back to `getTransaction` with `maxSupportedTransactionVersion: 1` if parse misses a tx.
-4. POSTs the enhanced txs to `/api/helius`. The Vercel app durably dedupes buy signatures so overlaps with a previous run (or the old box relay) cannot double-alert.
+4. POSTs the enhanced txs (buys and sells — any watched-wallet token transfer that is not pure SOL) to `/api/helius`. The fallback `getTransaction` reshape includes pre/post token balances so the Vercel app can estimate % of position sold. The Vercel app durably dedupes signatures so overlaps with a previous run cannot double-alert.
 5. POSTs `/api/heartbeat` so the daily 8am CT watchdog still works.
 6. Saves cursors back to the Actions cache.
 
